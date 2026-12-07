@@ -10,10 +10,15 @@ import android.hardware.SensorManager;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import androidx.activity.ComponentActivity;
 
@@ -36,6 +41,7 @@ public class MainActivity extends ComponentActivity implements SensorEventListen
     private final EyeState state = new EyeState();
     private DotEyesView view;
     private CameraWatcher camera;
+    private Updater updater;
 
     private SensorManager sensors;
     private long lastJoltAt = 0;
@@ -57,8 +63,36 @@ public class MainActivity extends ComponentActivity implements SensorEventListen
             if (e.getAction() == MotionEvent.ACTION_DOWN) brain.onTap(SystemClock.uptimeMillis());
             return true;
         });
-        setContentView(view);
+        // Small "update" pill in the top-right corner
+        float dp = getResources().getDisplayMetrics().density;
+        TextView update = new TextView(this);
+        update.setText("↻ update");
+        update.setTextColor(0xFFBDBDBD);
+        update.setTextSize(13);
+        update.setTypeface(Typeface.MONOSPACE);
+        update.setPadding((int) (14 * dp), (int) (8 * dp), (int) (14 * dp), (int) (8 * dp));
+        GradientDrawable pill = new GradientDrawable();
+        pill.setColor(0x26FFFFFF);
+        pill.setStroke((int) dp, 0x40FFFFFF);
+        pill.setCornerRadius(100 * dp);
+        update.setBackground(pill);
+        update.setOnClickListener(v -> updater.checkAndInstall());
+
+        FrameLayout root = new FrameLayout(this);
+        root.addView(view, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        lp.setMargins(0, (int) (20 * dp), (int) (16 * dp), 0);
+        root.addView(update, lp);
+        setContentView(root);
         hideSystemBars();
+
+        updater = new Updater(this, (msg, done) -> {
+            view.setHint(msg);
+            if (done) view.postDelayed(() -> view.setHint(null), 4000);
+        });
 
         sensors = getSystemService(SensorManager.class);
         startGlyph();

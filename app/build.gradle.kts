@@ -2,6 +2,10 @@ plugins {
     id("com.android.application")
 }
 
+// Build number = GitHub Actions run number, so the Update button can tell
+// which build is newer. Local builds count as build 1.
+val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+
 android {
     namespace = "com.nuclean.doteyes"
     compileSdk = 35
@@ -10,13 +14,28 @@ android {
         applicationId = "com.nuclean.doteyes"
         minSdk = 34 // Nothing's Glyph SDK needs Android 14+
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = buildNumber
+        versionName = "build $buildNumber"
+    }
+
+    // Same key for every build, so updates install over the old version.
+    // (A hobby key kept in the repo — fine for a personal sideloaded app.)
+    signingConfigs {
+        create("shared") {
+            storeFile = file("doteyes.keystore")
+            storePassword = "doteyes"
+            keyAlias = "doteyes"
+            keyPassword = "doteyes"
+        }
     }
 
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("shared")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("shared")
         }
     }
 

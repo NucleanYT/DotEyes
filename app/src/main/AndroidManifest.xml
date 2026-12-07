@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Lets the app use the back Glyph Matrix -->
     <uses-permission android:name="com.nothing.ketchum.permission.ENABLE" />
+    <!-- Update button: download new builds from GitHub and install them -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:icon="@drawable/ic_app"
@@ -33,5 +36,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Receives the installer's answer for the Update button -->
+        <receiver
+            android:name=".InstallReceiver"
+            android:exported="false" />
     </application>
 </manifest>

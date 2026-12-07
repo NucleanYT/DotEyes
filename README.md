@@ -9,7 +9,7 @@ The same eyes also show on the back **Glyph Matrix** of the Nothing Phone (4a) P
 |---|---|
 | move around | follow you |
 | tilt your head | tilt too |
-| **wave** | **wave back** with a dot hand and look happy |
+| **wave** (beside your face, a few times) | **wave back** with a dot hand and look happy |
 | smile | smile back (^ ^) |
 | wink / close your eyes | copy you |
 | get really close | look surprised |
@@ -22,9 +22,17 @@ The same eyes also show on the back **Glyph Matrix** of the Nothing Phone (4a) P
 
 Everything runs on the phone: the camera picture never leaves it, no internet needed.
 
+## Update button
+
+Tap **↻ update** (top-right). The app checks the newest
+[release](https://github.com/NucleanYT/DotEyes/releases/latest), downloads it and installs it
+over itself (Android asks you to confirm; the first time it also asks to allow "install unknown apps").
+
 ## Build
 
-Push to GitHub → **Actions** → **Build APK** → download **DotEyes-apk** → install `app-debug.apk`.
+Every push to `main` builds the APK on GitHub Actions and publishes it as a release
+(`build-<number>`), which is what the Update button downloads.
+You can also grab `DotEyes.apk` from the [Releases page](https://github.com/NucleanYT/DotEyes/releases).
 The workflow downloads Nothing's Glyph Matrix SDK by itself.
 
 ## Tweaks
