@@ -1,0 +1,53 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      # Nothing's licence doesn't allow re-uploading their SDK, so we fetch it
+      # from their official repo at build time instead of committing it.
+      - name: Download Nothing Glyph Matrix SDK
+        run: |
+          mkdir -p app/libs
+          if ls app/libs/*.aar >/dev/null 2>&1; then
+            echo "SDK already in app/libs"; exit 0
+          fi
+          for branch in main master; do
+            if curl -fL -o app/libs/glyph-matrix-sdk.aar \
+              "https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit/raw/$branch/glyph-matrix-sdk-2.0.aar"; then
+              echo "Downloaded SDK from $branch"; exit 0
+            fi
+          done
+          echo "::error::Couldn't download the Glyph Matrix SDK. Put the .aar in app/libs/ manually."
+          exit 1
+
+      - name: Build debug APK
+        run: |
+          set -o pipefail
+          if ! gradle assembleDebug --stacktrace 2>&1 | tee build.log; then
+            # Show compile errors as annotations on the run page
+            grep -E "error:|e: |What went wrong|Could not|> " build.log | head -20 | while IFS= read -r line; do
+              echo "::error::${line//%/%25}"
+            done
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DotEyes-apk
+          path: app/build/outputs/apk/debug/*.apk
