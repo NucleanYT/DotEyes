@@ -37,7 +37,8 @@ public final class Brain {
 
     private final Random rnd = new Random();
 
-    private long lastFaceAt = -100_000, faceSince = 0;
+    private long lastFaceAt = 0, faceSince = 0; // starts awake
+    private boolean greeted = false;
     private boolean asleep = false;
     private long wakeUntil = 0, happyUntil = 0, waveUntil = 0, tapUntil = 0;
     private long dizzyUntil = 0, sadUntil = 0, nodUntil = 0;
@@ -46,6 +47,8 @@ public final class Brain {
     private float wanderX = 0, wanderY = 0;
 
     private final Face face = new Face();
+    private float backX = 0.5f, backY = 0.5f;
+    private long backSeenAt = -100_000;
     private float smoothSmile = 0;
     private final ReversalCounter headShake = new ReversalCounter(9f, 1600, 3);
     private final ReversalCounter headNod = new ReversalCounter(7f, 1600, 3);
@@ -54,14 +57,7 @@ public final class Brain {
 
     public void onFace(Face f, long now) {
         if (f.present) {
-            if (now - lastFaceAt > 1500) {
-                faceSince = now;
-                if (asleep || now - lastFaceAt > 15_000) { // woke up / you came back
-                    wakeUntil = now + 1100;
-                    happyUntil = now + 2600;
-                }
-                asleep = false;
-            }
+            arrive(now);
             lastFaceAt = now;
             if (headShake.add(f.yaw, now)) sadUntil = now + 2400;
             if (headNod.add(f.pitch, now)) nodUntil = now + 1800;
@@ -70,6 +66,28 @@ public final class Brain {
         face.x = f.x; face.y = f.y; face.size = f.size;
         face.smile = f.smile; face.eyeL = f.eyeL; face.eyeR = f.eyeR;
         face.roll = f.roll; face.yaw = f.yaw; face.pitch = f.pitch;
+    }
+
+    /** Someone showed up (face or hand): wake up / say hi if it's been a while. */
+    private void arrive(long now) {
+        if (!greeted || now - lastFaceAt > 1500) {
+            faceSince = now;
+            if (!greeted || asleep || now - lastFaceAt > 15_000) {
+                wakeUntil = now + 1100;
+                happyUntil = now + 2600;
+                greeted = true;
+            }
+            asleep = false;
+        }
+    }
+
+    /** The back camera sees something moving over the Glyph at (x, y), 0..1. */
+    public void onBackMotion(float x, float y, long now) {
+        arrive(now);
+        lastFaceAt = now; // counts as "someone is here"
+        backX = x;
+        backY = y;
+        backSeenAt = now;
     }
 
     public void onWave(long now) {
@@ -116,6 +134,11 @@ public final class Brain {
             if (lShut && rOpen) { openL = 0; mood = "wink!"; }
             else if (rShut && lOpen) { openR = 0; mood = "wink!"; }
             else if (lShut && rShut) { open = 0; mood = "copying you"; }
+        } else if (now - backSeenAt < 800) {
+            // A hand moving over the Glyph side: look at it
+            lookX = (backX - 0.5f) * 2.6f;
+            lookY = (backY - 0.5f) * 2.4f;
+            mood = "I see you back there";
         } else {
             // Nobody there: look around, then get sleepy, then sleep
             if (now >= nextWanderAt) {

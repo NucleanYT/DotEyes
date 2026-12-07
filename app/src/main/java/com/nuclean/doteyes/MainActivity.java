@@ -46,11 +46,19 @@ public class MainActivity extends ComponentActivity implements SensorEventListen
     private SensorManager sensors;
     private long lastJoltAt = 0;
 
+    // Which camera watches you: auto = front, but the back one when lying face down
+    private static final String[] CAM_MODES = {"auto", "back", "front"};
+    private int camMode = 0;
+    private TextView camPill;
+    private boolean faceDown = false;
+    private long downSince = 0, upSince = 0;
+
     private GlyphMatrixManager glyph;
     private boolean glyphReady = false;
     private long lastGlyphAt = 0;
     private final EyeRenderer glyphRenderer = new EyeRenderer(EyeRenderer.glyph(), 13, 13);
     private final int[] glyphFrame = new int[13 * 13];
+    private final float[] glyphHand = new float[13 * 13];
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,18 +73,16 @@ public class MainActivity extends ComponentActivity implements SensorEventListen
         });
         // Small "update" pill in the top-right corner
         float dp = getResources().getDisplayMetrics().density;
-        TextView update = new TextView(this);
-        update.setText("↻ update");
-        update.setTextColor(0xFFBDBDBD);
-        update.setTextSize(13);
-        update.setTypeface(Typeface.MONOSPACE);
-        update.setPadding((int) (14 * dp), (int) (8 * dp), (int) (14 * dp), (int) (8 * dp));
-        GradientDrawable pill = new GradientDrawable();
-        pill.setColor(0x26FFFFFF);
-        pill.setStroke((int) dp, 0x40FFFFFF);
-        pill.setCornerRadius(100 * dp);
-        update.setBackground(pill);
+        TextView update = pill("↻ update", dp);
         update.setOnClickListener(v -> updater.checkAndInstall());
+
+        // Camera pill (top-left): auto -> back -> front
+        camPill = pill("◐ cam: auto", dp);
+        camPill.setOnClickListener(v -> {
+            camMode = (camMode + 1) % CAM_MODES.length;
+            camPill.setText("◐ cam: " + CAM_MODES[camMode]);
+            applyCamera();
+        });
 
         FrameLayout root = new FrameLayout(this);
         root.addView(view, new FrameLayout.LayoutParams(
@@ -86,6 +92,11 @@ public class MainActivity extends ComponentActivity implements SensorEventListen
                 Gravity.TOP | Gravity.END);
         lp.setMargins(0, (int) (20 * dp), (int) (16 * dp), 0);
         root.addView(update, lp);
+        FrameLayout.LayoutParams lp2 = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        lp2.setMargins((int) (16 * dp), (int) (20 * dp), 0, 0);
+        root.addView(camPill, lp2);
         setContentView(root);
         hideSystemBars();
 
@@ -121,6 +132,30 @@ public class MainActivity extends ComponentActivity implements SensorEventListen
         if (camera != null) return;
         camera = new CameraWatcher(this, this, brain);
         camera.start(); // stops/starts with the app automatically
+        applyCamera();
+    }
+
+    /** Front camera normally; back camera (Glyph side) when face down or chosen. */
+    private void applyCamera() {
+        if (camera == null) return;
+        boolean back = camMode == 1 || (camMode == 0 && faceDown);
+        camera.setUseBack(back);
+        if (camMode == 0) camPill.setText(back ? "◐ cam: auto (back)" : "◐ cam: auto");
+    }
+
+    private TextView pill(String text, float dp) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(0xFFBDBDBD);
+        t.setTextSize(13);
+        t.setTypeface(Typeface.MONOSPACE);
+        t.setPadding((int) (14 * dp), (int) (8 * dp), (int) (14 * dp), (int) (8 * dp));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0x26FFFFFF);
+        bg.setStroke((int) dp, 0x40FFFFFF);
+        bg.setCornerRadius(100 * dp);
+        t.setBackground(bg);
+        return t;
     }
 
     // --------------------------------------------------------- shake
@@ -143,6 +178,17 @@ public class MainActivity extends ComponentActivity implements SensorEventListen
         float x = e.values[0], y = e.values[1], z = e.values[2];
         float g = (float) Math.sqrt(x * x + y * y + z * z) / SensorManager.GRAVITY_EARTH;
         long now = SystemClock.uptimeMillis();
+
+        // Lying face down (screen to the table, Glyph up)? Needs ~0.6 s to switch.
+        if (z < -7f) {
+            upSince = 0;
+            if (downSince == 0) downSince = now;
+            if (!faceDown && now - downSince > 600) { faceDown = true; applyCamera(); }
+        } else if (z > -3f) {
+            downSince = 0;
+            if (upSince == 0) upSince = now;
+            if (faceDown && now - upSince > 600) { faceDown = false; applyCamera(); }
+        }
         if (g > 2.3f) {
             // Two strong jolts close together = a shake
             if (now - lastJoltAt > 120 && now - lastJoltAt < 700) brain.onShake(now);
@@ -185,10 +231,13 @@ public class MainActivity extends ComponentActivity implements SensorEventListen
     private void drawGlyph(EyeState s, long now) {
         if (!glyphReady || glyph == null || now - lastGlyphAt < GLYPH_FRAME_MS) return;
         lastGlyphAt = now;
+        boolean waving = s.hand > 0.3f;
+        if (waving) GlyphArt.hand(glyphHand, s.time); // waving hand instead of eyes
         for (int y = 0; y < 13; y++) {
             for (int x = 0; x < 13; x++) {
-                int dx = x - 6, dy = y - 6;
-                float b = dx * dx + dy * dy <= 41 ? glyphRenderer.brightness(x + 0.5f, y + 0.5f, s) : 0;
+                float b = !GlyphArt.isLed(x, y) ? 0
+                        : waving ? glyphHand[y * 13 + x]
+                        : glyphRenderer.brightness(x + 0.5f, y + 0.5f, s);
                 glyphFrame[y * 13 + x] = Math.round(b * 2047); // 2047 = full brightness
             }
         }

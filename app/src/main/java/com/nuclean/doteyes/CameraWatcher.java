@@ -49,6 +49,11 @@ public class CameraWatcher {
     private byte[] yCopy = new byte[0];
     private volatile float[] lastFaceBox = null; // upright, fractions {l,t,r,b}
 
+    // Back camera = watching the Glyph side (for waves at the back of the phone)
+    private volatile boolean useBack = false;
+    private ProcessCameraProvider provider;
+    private ImageAnalysis analysis;
+
     public CameraWatcher(android.content.Context context, LifecycleOwner owner, Brain brain) {
         this.context = context;
         this.owner = owner;
@@ -65,22 +70,53 @@ public class CameraWatcher {
         ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(context);
         future.addListener(() -> {
             try {
-                ProcessCameraProvider provider = future.get();
+                provider = future.get();
                 ResolutionSelector res = new ResolutionSelector.Builder()
                         .setResolutionStrategy(new ResolutionStrategy(new Size(640, 480),
                                 ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
                         .build();
-                ImageAnalysis analysis = new ImageAnalysis.Builder()
+                analysis = new ImageAnalysis.Builder()
                         .setResolutionSelector(res)
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build();
                 analysis.setAnalyzer(worker, this::analyze);
-                provider.unbindAll();
-                provider.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, analysis);
+                bind();
             } catch (Exception e) {
                 Log.w(TAG, "Camera failed to start", e);
             }
         }, context.getMainExecutor());
+    }
+
+    /** Switch between the front camera (your face) and the back camera (Glyph side). */
+    public void setUseBack(boolean back) {
+        if (back == useBack) return;
+        useBack = back;
+        lastFaceBox = null;
+        Brain.Face none = new Brain.Face(); // forget the face while looking out the back
+        main.post(() -> brain.onFace(none, SystemClock.uptimeMillis()));
+        if (provider != null) bind();
+    }
+
+    public boolean isUsingBack() {
+        return useBack;
+    }
+
+    private void bind() {
+        try {
+            provider.unbindAll();
+            provider.bindToLifecycle(owner,
+                    useBack ? CameraSelector.DEFAULT_BACK_CAMERA : CameraSelector.DEFAULT_FRONT_CAMERA,
+                    analysis);
+        } catch (Exception e) {
+            Log.w(TAG, "Couldn't switch camera", e);
+            if (useBack) { // no back camera available: go back to the front one
+                useBack = false;
+                try {
+                    provider.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, analysis);
+                } catch (Exception ignored) {
+                }
+            }
+        }
     }
 
     public void shutdown() {
@@ -99,6 +135,9 @@ public class CameraWatcher {
         int w = proxy.getWidth(), h = proxy.getHeight();
         long now = SystemClock.uptimeMillis();
 
+        boolean back = useBack;
+        waves.setBackMode(back);
+
         // 1) Wave detection on the brightness (Y) plane
         try {
             ImageProxy.PlaneProxy yPlane = proxy.getPlanes()[0];
@@ -107,11 +146,23 @@ public class CameraWatcher {
             if (yCopy.length < size) yCopy = new byte[size];
             buf.get(yCopy, 0, size);
             buf.rewind();
-            if (waves.process(yCopy, w, h, yPlane.getRowStride(), rotation, lastFaceBox, now)) {
+            if (waves.process(yCopy, w, h, yPlane.getRowStride(), rotation,
+                    back ? null : lastFaceBox, now)) {
                 main.post(() -> brain.onWave(SystemClock.uptimeMillis()));
+            }
+            if (back && waves.blobSeen()) {
+                // Something moving over the Glyph: let the eyes look at it (mirrored like a mirror)
+                float x = 1f - waves.blobU(), y = waves.blobV();
+                main.post(() -> brain.onBackMotion(x, y, SystemClock.uptimeMillis()));
             }
         } catch (Exception e) {
             Log.w(TAG, "Wave check failed", e);
+        }
+
+        // Back camera: no face tracking needed (saves battery)
+        if (back) {
+            proxy.close();
+            return;
         }
 
         // 2) Face tracking

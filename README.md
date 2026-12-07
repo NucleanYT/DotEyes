@@ -17,8 +17,17 @@ The same eyes also show on the back **Glyph Matrix** of the Nothing Phone (4a) P
 | nod "yes" | bounce happily |
 | walk away | look around, get sleepy, fall asleep (Zzz) |
 | come back | wake up surprised, then happy |
+| **wave over the back (Glyph side)** | **wave back on the Glyph Matrix** with a pixel hand |
+| move a hand over the back | Glyph eyes follow it (and it wakes up) |
 | tap the screen | giggle |
 | shake the phone | get dizzy and grumpy |
+
+### Waving at the Glyph side
+
+Lay the phone **face down** (Glyph facing up): after a moment it switches to the **back camera**
+and watches the Glyph side instead. Wave over it and the Glyph Matrix waves back.
+The **◐ cam** pill (top-left) cycles **auto → back → front** — use **back** to force the back camera,
+e.g. when the phone is propped up showing its back.
 
 Everything runs on the phone: the camera picture never leaves it, no internet needed.
 

@@ -21,7 +21,12 @@ public final class WaveDetector {
     private static final int GW = 48, GH = 36; // small motion grid
     private static final int DIFF = 30;        // brightness change that counts as motion
     private static final int MIN_CELLS = 10;   // smallest moving blob that counts as a hand
-    private static final float MAX_SPREAD = 0.13f; // how spread out the blob may be
+
+    /**
+     * Back-camera mode (waving at the Glyph side): no face needed, and the hand
+     * may be close to the lens so it can fill more of the picture.
+     */
+    private boolean backMode = false;
 
     private final int[] prev = new int[GW * GH];
     private final int[] cur = new int[GW * GH];
@@ -30,7 +35,7 @@ public final class WaveDetector {
     private boolean hasPrev = false;
 
     private final ReversalCounter swings = new ReversalCounter(0.08f, 2000, 4);
-    private float smoothU = -1; // running hand path (sum of movement steps)
+    private float smoothU = Float.NaN; // running hand path (sum of movement steps); NaN = not started
     private long lastMotionAt = 0;
     private long cooldownUntil = 0;
 
@@ -38,6 +43,30 @@ public final class WaveDetector {
     public int dbgMoving;
     public float dbgCentre, dbgSpreadU, dbgSpreadV;
     public boolean dbgBlob;
+    public float dbgCentreV;
+
+    public void setBackMode(boolean back) {
+        if (back != backMode) {
+            backMode = back;
+            hasPrev = false;
+            swings.reset();
+            smoothU = Float.NaN;
+        }
+    }
+
+    /** True if a hand-like moving blob was seen in the last frame. */
+    public boolean blobSeen() {
+        return dbgBlob;
+    }
+
+    /** Where that blob was (upright picture, 0..1). */
+    public float blobU() {
+        return dbgCentre;
+    }
+
+    public float blobV() {
+        return dbgCentreV;
+    }
 
     /**
      * @param y        Y (brightness) plane of the camera frame
@@ -74,19 +103,26 @@ public final class WaveDetector {
                 rowTmp[gx] = diff[i];
             }
             java.util.Arrays.sort(rowTmp);
-            int median = rowTmp[GW / 2];
+            // Flicker only nudges a row a little; a big change is a hand, keep it
+            int median = Math.max(-18, Math.min(18, rowTmp[GW / 2]));
             for (int gx = 0; gx < GW; gx++) diff[gy * GW + gx] -= median;
         }
         System.arraycopy(cur, 0, prev, 0, cur.length);
 
-        // Only look for waves while someone is actually there
-        if (face == null) {
+        // Front camera: only look for waves while someone is actually there
+        if (face == null && !backMode) {
             swings.reset();
-            smoothU = -1;
+            smoothU = Float.NaN;
+            dbgBlob = false;
             return false;
         }
-        float padX = (face[2] - face[0]) * 0.15f, padY = (face[3] - face[1]) * 0.15f;
-        float fl = face[0] - padX, ft = face[1] - padY, fr = face[2] + padX, fb = face[3] + padY;
+        float maxSpread = backMode ? 0.26f : 0.13f;
+        float maxFrac = backMode ? 0.50f : 0.30f;
+        float fl = 2, ft = 2, fr = -1, fb = -1; // "no face" box that matches nothing
+        if (face != null) {
+            float padX = (face[2] - face[0]) * 0.15f, padY = (face[3] - face[1]) * 0.15f;
+            fl = face[0] - padX; ft = face[1] - padY; fr = face[2] + padX; fb = face[3] + padY;
+        }
 
         int moving = 0;
         float su = 0, sv = 0, suu = 0, svv = 0;
@@ -114,29 +150,31 @@ public final class WaveDetector {
         }
 
         float frac = moving / (float) (GW * GH);
-        if (frac > 0.30f) {           // whole picture changed: phone moved
+        if (frac > maxFrac) {         // whole picture changed: phone moved
+            dbgBlob = false;
             swings.reset();
-            smoothU = -1;
+            smoothU = Float.NaN;
             return false;
         }
         boolean blob = false;
-        float mu = 0;
+        float mu = 0, mv = 0;
         if (moving >= MIN_CELLS) {
             mu = su / moving;
-            float mv = sv / moving;
+            mv = sv / moving;
             float spreadU = (float) Math.sqrt(Math.max(0, suu / moving - mu * mu));
             float spreadV = (float) Math.sqrt(Math.max(0, svv / moving - mv * mv));
-            blob = spreadU < MAX_SPREAD && spreadV < MAX_SPREAD; // one compact thing moving
+            blob = spreadU < maxSpread && spreadV < maxSpread; // one compact thing moving
             dbgSpreadU = spreadU;
             dbgSpreadV = spreadV;
         }
         dbgMoving = moving;
         dbgCentre = mu;
+        dbgCentreV = mv;
         dbgBlob = blob;
         if (!blob) {
             if (now - lastMotionAt > 350) {
                 swings.reset();
-                smoothU = -1;
+                smoothU = Float.NaN;
             }
             return false;
         }
@@ -148,11 +186,11 @@ public final class WaveDetector {
         // points along the movement. Adding that up gives the hand's path.
         if (nPos < 3 || nNeg < 3) return false;
         float step = sPos / nPos - sNeg / nNeg;
-        smoothU = smoothU < 0 ? 0 : smoothU;
+        if (Float.isNaN(smoothU)) smoothU = 0;
         smoothU += step;
         if (swings.add(smoothU, now)) {
             cooldownUntil = now + 4000;
-            smoothU = -1;
+            smoothU = Float.NaN;
             return true;
         }
         return false;
